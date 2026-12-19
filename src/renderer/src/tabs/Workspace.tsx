@@ -12,7 +12,7 @@ import SaveOptionsDialog from '../dialogs/SaveOptionsDialog'
 import PrintDialog from '../dialogs/PrintDialog'
 import { IconFileText, IconSearch, IconLock } from '../ui/icons'
 
-export default function Workspace({ onOpenNewTab }: { onOpenNewTab: () => void }): React.ReactElement {
+export default function Workspace({ onOpenNewTab, onCancelLockedTab }: { onOpenNewTab: () => void; onCancelLockedTab: () => void }): React.ReactElement {
   const tab = useTab()
   const { api, useDocStore, useAnnotStore, useToolStore } = tab
 
@@ -23,7 +23,6 @@ export default function Workspace({ onOpenNewTab }: { onOpenNewTab: () => void }
   const errorMessage = useDocStore((s) => s.errorMessage)
   const info = useDocStore((s) => s.info)
   const filePath = useDocStore((s) => s.filePath)
-  const reset = useDocStore((s) => s.reset)
   const currentPage = useDocStore((s) => s.currentPage)
   const editMode = useDocStore((s) => s.editMode)
   const setEditMode = useDocStore((s) => s.setEditMode)
@@ -244,7 +243,7 @@ export default function Workspace({ onOpenNewTab }: { onOpenNewTab: () => void }
         </div>
       )}
       {needsPassword && !info && (
-        <PasswordDialog error={passwordError} onSubmit={handlePasswordSubmit} onCancel={() => reset()} />
+        <PasswordDialog error={passwordError} onSubmit={handlePasswordSubmit} onCancel={onCancelLockedTab} />
       )}
       {saveAsOpen && info && (
         <SaveOptionsDialog

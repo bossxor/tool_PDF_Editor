@@ -161,14 +161,14 @@ export default function TabsManager(): React.ReactElement {
   }, [openNewTab])
 
   const closeTab = useCallback(
-    async (id: string) => {
-      if (closeOperation.current || askRef.current || document.querySelector('.modal[aria-modal="true"]')) return
+    async (id: string, cancelLocked = false) => {
+      if (closeOperation.current || askRef.current || (!cancelLocked && document.querySelector('.modal[aria-modal="true"]'))) return
       closeOperation.current = true
-      const ownedFocus = document.activeElement?.closest('[data-document-tab]')?.getAttribute('data-document-tab') === id
+      const ownedFocus = cancelLocked || document.activeElement?.closest('[data-document-tab]')?.getAttribute('data-document-tab') === id
       try {
         const entry = tabsRef.current.find((t) => t.id === id)
         if (entry) {
-          if (await entry.bundle.api.isDirty()) {
+          if (!cancelLocked && await entry.bundle.api.isDirty()) {
             const choice = await confirm({
               title: '저장하지 않은 변경 사항이 있습니다',
               message: `"${baseName(entry.bundle.useDocStore.getState().filePath)}" 탭을 닫기 전에 저장할까요?`,
@@ -354,7 +354,7 @@ export default function TabsManager(): React.ReactElement {
       />
       {active && (
         <TabProvider key={active.id} value={active.bundle}>
-          <Workspace onOpenNewTab={() => void openFileDialog()} />
+          <Workspace onOpenNewTab={() => void openFileDialog()} onCancelLockedTab={() => void closeTab(active.id, true)} />
         </TabProvider>
       )}
       {dialog}

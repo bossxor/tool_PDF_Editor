@@ -29,7 +29,7 @@ try {
   let bridge = (await readFile(join(root, 'scripts/ui-smoke-preload.cjs'), 'utf8'))
     .replace("const { contextBridge } = require('electron')", "const contextBridge={exposeInMainWorld:(key,value)=>window[key]=value}; window.Buffer={from:s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))}")
     .replace("startupInfo: async () => ({ launchedWithFile: false, existing: [] })", "startupInfo: async () => ({ launchedWithFile: false, existing: ['/synthetic.pdf'] })")
-    .replace("const tab = {", "window.printCalls = []; const tab = { print: async options => { window.printCalls.push(options) },")
+    .replace("const tab = {", "window.printCalls = []; const tab = { print: async options => { window.printCalls.push(options); await new Promise(r => window.finishPrint = r) },")
   await page.addInitScript({ content: bridge })
   await page.goto(url + '/')
   await page.locator('.page img').first().waitFor()
@@ -57,6 +57,14 @@ try {
   await dialog.getByRole('button',{name:'인쇄',exact:true}).click()
   await page.waitForFunction(() => window.printCalls.length === 1)
   assert.deepEqual(await page.evaluate(() => window.printCalls[0]), {pages:'2 - 4, 7, 4',includeAnnots:false,currentPage:0})
+  for (const key of ['Tab','Shift+Tab','Enter','Escape']) {
+    await page.keyboard.press(key)
+    assert(await dialog.evaluate(el => el.contains(document.activeElement)), 'pending print owns keyboard focus')
+  }
+  assert.equal(await page.evaluate(() => window.printCalls.length), 1)
+  await page.evaluate(() => window.finishPrint())
+  await dialog.waitFor({state:'hidden'})
+  assert(await open.evaluate(el => document.activeElement === el))
   console.log('PASS: Chromium malformed ranges blocked without printer calls; dialog focus safe; valid range and unchecked annotations forwarded once to mock')
 
 } finally {

@@ -32,6 +32,11 @@ export default function PrintDialog({
     }
   }, [])
 
+  useLayoutEffect(() => {
+    // Printing disables every form control; keep keyboard ownership in the dialog.
+    if (printing) dialog.current?.focus({ preventScroll: true })
+  }, [printing])
+
   const submit = (): void => {
     if (submitted.current) return
     if (mode === 'range' && !parsePrintPageRange(range, pageCount)) {
@@ -53,6 +58,7 @@ export default function PrintDialog({
       return
     }
     if (e.key !== 'Tab') return
+    if (submitted.current) { e.preventDefault(); return }
     const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('input:not(:disabled),button:not(:disabled)'))
       .filter((el) => !(el instanceof HTMLInputElement && el.type === 'radio' && !el.checked))
     const first = controls[0]
@@ -68,7 +74,7 @@ export default function PrintDialog({
 
   return (
     <div className="modal-backdrop">
-      <div className="modal" ref={dialog} role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={onKey}>
+      <div className="modal" ref={dialog} tabIndex={-1} aria-busy={printing} role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={onKey}>
         <h3 id={titleId}>인쇄</h3>
         <div className="radio-group">
           <label>
