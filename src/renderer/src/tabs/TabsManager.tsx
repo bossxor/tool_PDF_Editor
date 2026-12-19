@@ -261,6 +261,11 @@ export default function TabsManager(): React.ReactElement {
       const mod = e.ctrlKey || e.metaKey
       const key = e.key.toLowerCase()
       if (askRef.current || document.querySelector('.modal[aria-modal="true"]')) {
+        // Let the focused dialog field receive text and native editing commands.
+        // Other application shortcuts must still never reach the workspace.
+        const field = e.target instanceof HTMLElement &&
+          !!e.target.closest('.modal input, .modal textarea, .modal [contenteditable="true"]')
+        if (field && ((!mod && key.length === 1) || (mod && ['z', 'y'].includes(key)))) return
         if ((mod && ['o', 'w', 's', 'f', 'p', 'z', 'y', 'tab', 'arrowleft', 'arrowright'].includes(key)) ||
             key === 'f11' || (!mod && /^[a-z]$/.test(key))) {
           e.preventDefault()

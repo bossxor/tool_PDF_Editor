@@ -135,7 +135,7 @@ export default function AnnotLayer({ pageIndex, width, height, scale }: Props): 
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (editing || !editMode) return
+      if (editing || !editMode || document.querySelector('.modal-backdrop')) return
       const tag = (e.target as HTMLElement | null)?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
       const mod = e.ctrlKey || e.metaKey
