@@ -17,11 +17,14 @@ export async function openDocumentInBundle(bundle: TabBundle, path: string): Pro
       useDocStore.getState().setError(result.error ?? '파일을 열 수 없습니다.')
       return false
     }
+    const details = result.needsPassword ? null : await Promise.all([api.getInfo(), api.getOutline()] as const)
     useDocStore.getState().setOpened(path, result.needsPassword)
+    if (details) useDocStore.getState().setInfo(...details)
     annot.reset()
     useToolStore.getState().setTool('select')
-    if (!result.needsPassword) {
-      await loadInfoInBundle(bundle)
+    if (details) {
+      // History is supplemental; a transient history error cannot undo a valid open.
+      await useAnnotStore.getState().refreshHistory().catch(() => undefined)
     }
     return true
   } catch (error) {

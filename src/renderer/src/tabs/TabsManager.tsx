@@ -4,6 +4,7 @@ import { createDocStore } from '../store/docStore'
 import { createAnnotStore } from '../store/annotStore'
 import { createToolStore } from '../store/toolStore'
 import { openDocumentInBundle } from './openDocument'
+import { moveSessionTab, sessionPaths } from './sessionOrder'
 import Workspace from './Workspace'
 import TabBar from './TabBar'
 import { addRecent, getOpenTabs, getRecent, removeRecent, saveOpenTabs } from './recent'
@@ -37,7 +38,9 @@ export default function TabsManager(): React.ReactElement {
   const [tabs, setTabs] = useState<TabEntry[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const tabsRef = useRef(tabs)
-  const openedIds = useRef(new Set<string>())
+  const openedPaths = useRef(new Map<string, string>())
+  const restoring = useRef(false)
+  const createQueue = useRef<Promise<void>>(Promise.resolve())
   const [recents, setRecents] = useState(getRecent)
   const [ask, setAsk] = useState<Ask | null>(null)
 
@@ -88,26 +91,30 @@ export default function TabsManager(): React.ReactElement {
 
   // Remember which files are open so the next start can reopen them.
   const persistOpenTabs = useCallback((): void => {
-    saveOpenTabs(tabsRef.current.filter((t) => openedIds.current.has(t.id)).map((t) => t.bundle.useDocStore.getState().filePath)
-      .filter((p): p is string => !!p))
+    if (!restoring.current) saveOpenTabs(sessionPaths(tabsRef.current, openedPaths.current))
   }, [])
 
   const openNewTab = useCallback(async (path?: string) => {
     const id = genId()
-    await window.api.createTab(id)
-    const api = window.api.forTab(id)
-    const bundle: TabBundle = {
-      tabId: id,
-      api,
-      useDocStore: createDocStore(),
-      useAnnotStore: createAnnotStore(api),
-      useToolStore: createToolStore()
-    }
-    tabsRef.current = [...tabsRef.current, { id, bundle }]
-    setTabs(tabsRef.current)
-    setActiveId(id)
+    let bundle!: TabBundle
+    const create = createQueue.current.then(async () => {
+      await window.api.createTab(id)
+      const api = window.api.forTab(id)
+      bundle = {
+        tabId: id,
+        api,
+        useDocStore: createDocStore(),
+        useAnnotStore: createAnnotStore(api),
+        useToolStore: createToolStore()
+      }
+      tabsRef.current = [...tabsRef.current, { id, bundle }]
+      setTabs(tabsRef.current)
+      setActiveId(id)
+    })
+    createQueue.current = create.catch(() => undefined)
+    await create
     if (path && await openDocumentInBundle(bundle, path) && tabsRef.current.some((t) => t.id === id)) {
-      openedIds.current.add(id)
+      openedPaths.current.set(id, path)
       addRecent(path)
       setRecents(getRecent())
       persistOpenTabs()
@@ -141,7 +148,7 @@ export default function TabsManager(): React.ReactElement {
         }
       }
       await window.api.closeTab(id)
-      openedIds.current.delete(id)
+      openedPaths.current.delete(id)
       const idx = tabsRef.current.findIndex((x) => x.id === id)
       const next = tabsRef.current.filter((x) => x.id !== id)
       tabsRef.current = next
@@ -156,10 +163,23 @@ export default function TabsManager(): React.ReactElement {
 
   useEffect(() => {
     // Restore last session's tabs unless this launch was to open a specific file.
-    void window.api.startupInfo(getOpenTabs()).then(({ launchedWithFile, existing }) => {
-      if (launchedWithFile || tabsRef.current.length > 0) return
-      for (const p of existing) void openNewTab(p)
-    })
+    const previous = getOpenTabs()
+    restoring.current = previous.length > 0
+    const restore = async () => {
+      try {
+        const { launchedWithFile, existing } = await window.api.startupInfo(previous)
+        if (!launchedWithFile && tabsRef.current.length === 0) {
+          // Tab creation is queued in saved order; document loading can overlap.
+          await Promise.allSettled(existing.map((path) => openNewTab(path)))
+        }
+      } catch {
+        restoring.current = false
+        return // transient startup error must not erase the last saved session
+      }
+      restoring.current = false
+      if (tabsRef.current.length > 0) persistOpenTabs()
+    }
+    void restore()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -203,6 +223,14 @@ export default function TabsManager(): React.ReactElement {
         e.preventDefault()
         void closeTab(activeId)
       }
+      if (mod && e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && activeId) {
+        e.preventDefault()
+        const next = moveSessionTab(tabsRef.current, activeId, e.key === 'ArrowLeft' ? -1 : 1)
+        tabsRef.current = next
+        setTabs(next)
+        persistOpenTabs()
+        return
+      }
       if (mod && e.key === 'Tab') {
         e.preventDefault()
         const list = tabsRef.current
@@ -214,7 +242,7 @@ export default function TabsManager(): React.ReactElement {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [activeId, closeTab, openFileDialog])
+  }, [activeId, closeTab, openFileDialog, persistOpenTabs])
 
   const dialog = ask && (
     <ConfirmDialog
