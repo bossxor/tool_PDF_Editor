@@ -8,19 +8,44 @@ function basename(p: string | null): string {
   return parts[parts.length - 1] || p
 }
 
-function TabLabel({ bundle }: { bundle: TabBundle }): React.ReactElement {
+function DocumentTab({ bundle, selected, onSelect, onClose }: {
+  bundle: TabBundle
+  selected: boolean
+  onSelect: () => void
+  onClose: () => void
+}): React.ReactElement {
   const filePath = bundle.useDocStore((s) => s.filePath)
+  const name = basename(filePath)
   const loading = bundle.useDocStore((s) => s.loading)
   const encrypted = bundle.useDocStore((s) => s.info?.encrypted ?? false)
   const dirty = bundle.useAnnotStore((s) => s.dirty)
   return (
-    <>
-      <span className="tab-icon">{encrypted ? <IconLock size={13} /> : <IconFileText size={13} />}</span>
-      <span className="tab-label" title={filePath ?? ''}>
-        {loading ? '여는 중...' : basename(filePath)}
-        {dirty ? ' •' : ''}
-      </span>
-    </>
+    <div
+      className={`tab-item ${selected ? 'active' : ''}`}
+      onAuxClick={(e) => {
+        if (e.button === 1) {
+          e.preventDefault()
+          onClose()
+        }
+      }}
+    >
+      <button className="tab-select" type="button" aria-pressed={selected} onClick={onSelect}>
+        <span className="tab-icon" aria-hidden="true">{encrypted ? <IconLock size={13} /> : <IconFileText size={13} />}</span>
+        <span className="tab-label" title={filePath ?? ''}>
+          {loading ? '여는 중...' : name}
+          {dirty ? ' •' : ''}
+        </span>
+      </button>
+      <button
+        className="tab-close"
+        type="button"
+        aria-label={`${name} 닫기`}
+        title={`${name} 닫기`}
+        onClick={onClose}
+      >
+        <IconClose size={12} />
+      </button>
+    </div>
   )
 }
 
@@ -38,32 +63,17 @@ export default function TabBar({
   onNewTab: () => void
 }): React.ReactElement {
   return (
-    <div className="tab-bar">
+    <div className="tab-bar" role="group" aria-label="열린 PDF 문서">
       {tabs.map((t) => (
-        <div
+        <DocumentTab
           key={t.id}
-          className={`tab-item ${t.id === activeId ? 'active' : ''}`}
-          onClick={() => onSelect(t.id)}
-          onMouseDown={(e) => {
-            if (e.button === 1) {
-              e.preventDefault()
-              onClose(t.id)
-            }
-          }}
-        >
-          <TabLabel bundle={t.bundle} />
-          <button
-            className="tab-close"
-            onClick={(e) => {
-              e.stopPropagation()
-              onClose(t.id)
-            }}
-          >
-            <IconClose size={12} />
-          </button>
-        </div>
+          bundle={t.bundle}
+          selected={t.id === activeId}
+          onSelect={() => onSelect(t.id)}
+          onClose={() => onClose(t.id)}
+        />
       ))}
-      <button className="tab-new" onClick={onNewTab} title="파일 열기 (Ctrl+O)">
+      <button className="tab-new" type="button" onClick={onNewTab} aria-label="PDF 파일 열기" title="파일 열기 (Ctrl+O)">
         <IconPlus size={15} />
       </button>
     </div>

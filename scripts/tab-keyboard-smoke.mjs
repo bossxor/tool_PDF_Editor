@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { createServer } from 'node:http'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { extname, join, resolve, sep } from 'node:path'
+import { tmpdir } from 'node:os'
+
+const chromium = process.env.PDF_EDITOR_CHROMIUM_PATH
+assert(chromium, 'Set PDF_EDITOR_CHROMIUM_PATH to a locally vetted Chromium executable')
+const root = process.cwd()
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.otf': 'font/otf' }
+const publicRoot = resolve(root, 'out/renderer')
+const server = createServer(async (req, res) => {
+  const path = new URL(req.url, 'http://localhost').pathname
+  const file = resolve(publicRoot, '.' + (path === '/' ? '/index.html' : path))
+  if (file !== publicRoot && !file.startsWith(publicRoot + sep)) { res.writeHead(404).end(); return }
+  try {
+    const type = types[extname(file)]
+    if (type) res.setHeader('Content-Type', type)
+    res.end(await readFile(file))
+  } catch {
+    res.writeHead(404).end()
+  }
+})
+await new Promise(resolveListen => server.listen(0, '127.0.0.1', resolveListen))
+const profile = await mkdtemp(join(tmpdir(), 'pdf-tab-keyboard-'))
+const browser = spawn(chromium, ['--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--disable-dev-shm-usage', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' })
+let ws
+const delay = ms => new Promise(resolveDelay => setTimeout(resolveDelay, ms))
+try {
+  let port
+  for (let i = 0; i < 100 && !port; i++) {
+    try { port = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0] }
+    catch { await delay(40) }
+  }
+  assert(port, 'Chromium did not start the disposable CDP session')
+  const [tab] = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json()
+  ws = new WebSocket(tab.webSocketDebuggerUrl)
+  await new Promise((onOpen, reject) => {
+    ws.addEventListener('open', onOpen, { once: true })
+    ws.addEventListener('error', reject, { once: true })
+  })
+  const calls = new Map()
+  let count = 0
+  ws.onmessage = ({ data }) => {
+    const { id, result, error } = JSON.parse(data)
+    if (!calls.has(id)) return
+    const [resolveCall, reject] = calls.get(id)
+    calls.delete(id)
+    if (error) reject(error)
+    else resolveCall(result)
+  }
+  const cdp = (method, params = {}) => new Promise((resolveCall, reject) => {
+    const id = ++count
+    calls.set(id, [resolveCall, reject])
+    ws.send(JSON.stringify({ id, method, params }))
+  })
+  const js = async expression => {
+    const response = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text)
+    return response.result.value
+  }
+  const wait = async expression => {
+    for (let index = 0; index < 100; index++) {
+      if (await js(expression)) return
+      await delay(30)
+    }
+    assert.fail('Timed out: ' + expression)
+  }
+  let bridge = (await readFile(join(root, 'scripts/ui-smoke-preload.cjs'), 'utf8'))
+    .replace("const { contextBridge } = require('electron')", "const contextBridge={exposeInMainWorld:(key,value)=>window[key]=value}; window.Buffer={from:s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))}")
+    .replace("startupInfo: async () => ({ launchedWithFile: false, existing: [] })", "startupInfo: async () => ({ launchedWithFile: false, existing: ['/가.pdf','/나.pdf'] })")
+    .replace("isDirty: async () => false", "isDirty: async () => !!window.testIsDirty, save: async () => { window.testSaveCalls=(window.testSaveCalls||0)+1; return {ok:true} }")
+  await cdp('Page.enable')
+  await cdp('Page.bringToFront')
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: bridge })
+  await cdp('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/' })
+  await wait("document.querySelectorAll('.tab-item').length === 2 && document.querySelector('.status-path')?.textContent === '/나.pdf'")
+  const tabsReachable = await js("[...document.querySelectorAll('.tab-item')].map(item => [item.querySelector('.tab-select')?.tagName || item.tagName,item.querySelector('.tab-select')?.tabIndex ?? item.tabIndex])")
+  assert.deepEqual(tabsReachable, [['BUTTON',0],['BUTTON',0]], 'both document tabs must be native keyboard controls')
+  await js("document.querySelector('.tab-select').focus()")
+  assert.equal(await js("document.activeElement.textContent.trim()"), '가.pdf')
+  const send = async (key, code, windowsVirtualKeyCode, text) => {
+    const base = { key, code, windowsVirtualKeyCode, nativeVirtualKeyCode: windowsVirtualKeyCode }
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...base, ...(text ? { text, unmodifiedText: text } : {}) })
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
+  }
+  await send('Enter', 'Enter', 13, '\r')
+  await wait("document.querySelector('.status-path')?.textContent === '/가.pdf'")
+  assert.equal(await js("document.activeElement.getAttribute('aria-pressed')"), 'true')
+  await send('Tab', 'Tab', 9)
+  assert.equal(await js("document.activeElement.getAttribute('aria-label')"), '가.pdf 닫기')
+  await send('Enter', 'Enter', 13, '\r')
+  await wait("document.querySelectorAll('.tab-item').length === 1 && document.querySelector('.status-path')?.textContent === '/나.pdf'")
+  assert.equal(await js("document.querySelector('.tab-select').getAttribute('aria-pressed')"), 'true')
+  await js("window.testIsDirty=true; document.querySelector('.tab-close').focus()")
+  await send('Enter', 'Enter', 13, '\r')
+  await wait("!!document.querySelector('.modal.confirm')")
+  assert.equal(await js("document.activeElement.textContent"), '취소', 'dirty confirmation defaults to the safe action')
+  assert.equal(await js("document.activeElement.closest('.modal').getAttribute('aria-modal')"), 'true')
+  await send('Enter', 'Enter', 13, '\r')
+  await wait("!document.querySelector('.modal.confirm')")
+  assert.equal(await js("window.testSaveCalls || 0"), 0, 'Enter on Cancel must not invoke Save')
+  assert.equal(await js("document.querySelectorAll('.tab-item').length"), 1, 'Enter on Cancel must keep the document open')
+  assert.equal(await js("document.activeElement.getAttribute('aria-label')"), '나.pdf 닫기', 'cancel restores focus to tab close')
+  await send('Enter', 'Enter', 13, '\r')
+  await wait("!!document.querySelector('.modal.confirm')")
+  await send('Tab', 'Tab', 9)
+  assert.equal(await js("document.activeElement.textContent"), '저장 안 함')
+  await send('Tab', 'Tab', 9)
+  assert.equal(await js("document.activeElement.textContent"), '저장 후 닫기')
+  await send('Tab', 'Tab', 9)
+  assert.equal(await js("document.activeElement.textContent"), '취소', 'Tab wraps within the dialog')
+  await send('Escape', 'Escape', 27)
+  await wait("!document.querySelector('.modal.confirm')")
+  assert.equal(await js("window.testSaveCalls || 0"), 0, 'Escape must not save')
+  await send('Enter', 'Enter', 13, '\r')
+  await wait("!!document.querySelector('.modal.confirm')")
+  await send('Tab', 'Tab', 9)
+  await send('Tab', 'Tab', 9)
+  await send('Enter', 'Enter', 13, '\r')
+  await wait("!!document.querySelector('.open-primary')")
+  assert.equal(await js("window.testSaveCalls"), 1, 'explicitly focused Save still saves exactly once')
+  console.log('PASS: actual Chromium tab keyboard controls; dirty modal Cancel/Escape safe, tab focus contained, explicit Save works once')
+} finally {
+  ws?.close()
+  browser.kill()
+  server.close()
+  if (browser.exitCode === null) await new Promise(resolveExit => browser.once('exit', resolveExit))
+  await rm(profile, { recursive: true, force: true, maxRetries: 3 })
+}
