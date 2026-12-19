@@ -82,7 +82,7 @@ export default function TabsManager(): React.ReactElement {
 
   useEffect(() => {
     return window.api.onCloseRequested(() => {
-      if (closeOperation.current || askRef.current || document.querySelector('.modal.confirm[aria-modal="true"]')) return
+      if (closeOperation.current || askRef.current || document.querySelector('.modal[aria-modal="true"]')) return
       closeOperation.current = true
       void (async () => {
         try {
@@ -162,7 +162,7 @@ export default function TabsManager(): React.ReactElement {
 
   const closeTab = useCallback(
     async (id: string) => {
-      if (closeOperation.current || askRef.current || document.querySelector('.modal.confirm[aria-modal="true"]')) return
+      if (closeOperation.current || askRef.current || document.querySelector('.modal[aria-modal="true"]')) return
       closeOperation.current = true
       const ownedFocus = document.activeElement?.closest('[data-document-tab]')?.getAttribute('data-document-tab') === id
       try {
@@ -260,7 +260,7 @@ export default function TabsManager(): React.ReactElement {
     const onKey = (e: KeyboardEvent): void => {
       const mod = e.ctrlKey || e.metaKey
       const key = e.key.toLowerCase()
-      if (askRef.current || document.querySelector('.modal.confirm[aria-modal="true"]')) {
+      if (askRef.current || document.querySelector('.modal[aria-modal="true"]')) {
         if ((mod && ['o', 'w', 's', 'f', 'p', 'z', 'y', 'tab', 'arrowleft', 'arrowright'].includes(key)) ||
             key === 'f11' || (!mod && /^[a-z]$/.test(key))) {
           e.preventDefault()

@@ -1,5 +1,6 @@
 import { BrowserWindow } from 'electron'
 import type { EngineClient } from './engine-client'
+import { parsePrintPageRange } from '../shared/printRange'
 
 export interface PrintOptions {
   pages: 'all' | 'current' | string // "1-3,5"
@@ -23,11 +24,13 @@ export function parseRange(spec: string, pageCount: number): number[] {
 
 export async function printDocument(parent: BrowserWindow, engine: EngineClient, opts: PrintOptions): Promise<void> {
   const info = await engine.getInfo()
-  let indices: number[]
+  let indices: number[] | null
   if (opts.pages === 'all') indices = info.pages.map((_, i) => i)
   else if (opts.pages === 'current') indices = [opts.currentPage]
-  else indices = parseRange(opts.pages, info.pageCount)
-  if (indices.length === 0) indices = [opts.currentPage]
+  else indices = parsePrintPageRange(opts.pages, info.pageCount)
+  if (!indices?.length || indices.some((i) => !Number.isInteger(i) || i < 0 || i >= info.pageCount)) {
+    throw new Error('인쇄할 페이지 범위를 확인하세요.')
+  }
 
   const DPI_SCALE = 300 / 72
   const imgs: { dataUrl: string; w: number; h: number }[] = []
