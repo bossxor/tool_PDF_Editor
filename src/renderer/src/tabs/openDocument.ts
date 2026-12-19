@@ -4,7 +4,7 @@ import type { TabBundle } from './TabContext'
 // tied to any component's mount lifecycle — it's called right when a tab is
 // created, so a document keeps loading even while its tab sits in the
 // background (React only mounts the Workspace for the active tab).
-export async function openDocumentInBundle(bundle: TabBundle, path: string): Promise<void> {
+export async function openDocumentInBundle(bundle: TabBundle, path: string): Promise<boolean> {
   const { api, useDocStore, useAnnotStore, useToolStore } = bundle
   const doc = useDocStore.getState()
   const annot = useAnnotStore.getState()
@@ -15,7 +15,7 @@ export async function openDocumentInBundle(bundle: TabBundle, path: string): Pro
     const result = await api.openPath(path)
     if (!result.ok) {
       useDocStore.getState().setError(result.error ?? '파일을 열 수 없습니다.')
-      return
+      return false
     }
     useDocStore.getState().setOpened(path, result.needsPassword)
     annot.reset()
@@ -23,8 +23,10 @@ export async function openDocumentInBundle(bundle: TabBundle, path: string): Pro
     if (!result.needsPassword) {
       await loadInfoInBundle(bundle)
     }
+    return true
   } catch (error) {
     useDocStore.getState().setError(`문서를 열 수 없습니다. ${error instanceof Error ? error.message : String(error)}`)
+    return false
   } finally {
     useDocStore.getState().setLoading(false)
   }

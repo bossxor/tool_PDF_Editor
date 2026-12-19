@@ -19,6 +19,14 @@ export function addRecent(path: string): void {
   }
 }
 
+export function removeRecent(path: string): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(getRecent().filter((item) => item !== path)))
+  } catch {
+    /* keep the existing list if storage is unavailable */
+  }
+}
+
 const OPEN_KEY = 'pdf-editor:open-tabs'
 
 export function getOpenTabs(): string[] {

@@ -6,7 +6,7 @@ import { createToolStore } from '../store/toolStore'
 import { openDocumentInBundle } from './openDocument'
 import Workspace from './Workspace'
 import TabBar from './TabBar'
-import { addRecent, getOpenTabs, getRecent, saveOpenTabs } from './recent'
+import { addRecent, getOpenTabs, getRecent, removeRecent, saveOpenTabs } from './recent'
 import ConfirmDialog, { type ConfirmButton } from '../dialogs/ConfirmDialog'
 import { IconFileText, IconOpen, IconChevronRight, IconHighlighter, IconColumns, IconLock } from '../ui/icons'
 
@@ -37,7 +37,8 @@ export default function TabsManager(): React.ReactElement {
   const [tabs, setTabs] = useState<TabEntry[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const tabsRef = useRef(tabs)
-  tabsRef.current = tabs
+  const openedIds = useRef(new Set<string>())
+  const [recents, setRecents] = useState(getRecent)
   const [ask, setAsk] = useState<Ask | null>(null)
 
   const confirm = useCallback(
@@ -86,14 +87,9 @@ export default function TabsManager(): React.ReactElement {
   }, [])
 
   // Remember which files are open so the next start can reopen them.
-  const persistTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const persistSoon = useCallback((): void => {
-    clearTimeout(persistTimer.current)
-    persistTimer.current = setTimeout(() => {
-      saveOpenTabs(
-        tabsRef.current.map((t) => t.bundle.useDocStore.getState().filePath).filter((p): p is string => !!p)
-      )
-    }, 600) // after the tab's document has registered its path
+  const persistOpenTabs = useCallback((): void => {
+    saveOpenTabs(tabsRef.current.filter((t) => openedIds.current.has(t.id)).map((t) => t.bundle.useDocStore.getState().filePath)
+      .filter((p): p is string => !!p))
   }, [])
 
   const openNewTab = useCallback(async (path?: string) => {
@@ -107,12 +103,16 @@ export default function TabsManager(): React.ReactElement {
       useAnnotStore: createAnnotStore(api),
       useToolStore: createToolStore()
     }
-    if (path) addRecent(path)
-    persistSoon()
-    setTabs((t) => [...t, { id, bundle }])
+    tabsRef.current = [...tabsRef.current, { id, bundle }]
+    setTabs(tabsRef.current)
     setActiveId(id)
-    if (path) void openDocumentInBundle(bundle, path)
-  }, [])
+    if (path && await openDocumentInBundle(bundle, path) && tabsRef.current.some((t) => t.id === id)) {
+      openedIds.current.add(id)
+      addRecent(path)
+      setRecents(getRecent())
+      persistOpenTabs()
+    }
+  }, [persistOpenTabs])
 
   const openFileDialog = useCallback(async () => {
     const result = await window.api.openFileDialog()
@@ -141,18 +141,17 @@ export default function TabsManager(): React.ReactElement {
         }
       }
       await window.api.closeTab(id)
-      persistSoon()
-      setTabs((t) => {
-        const idx = t.findIndex((x) => x.id === id)
-        const next = t.filter((x) => x.id !== id)
-        if (activeId === id) {
-          const fallback = next[idx] ?? next[idx - 1] ?? next[0]
-          setActiveId(fallback ? fallback.id : null)
-        }
-        return next
-      })
+      openedIds.current.delete(id)
+      const idx = tabsRef.current.findIndex((x) => x.id === id)
+      const next = tabsRef.current.filter((x) => x.id !== id)
+      tabsRef.current = next
+      setTabs(next)
+      persistOpenTabs()
+      setActiveId((current) => current === id
+        ? (next[idx] ?? next[idx - 1] ?? next[0])?.id ?? null
+        : current)
     },
-    [activeId, confirm, persistSoon]
+    [confirm, persistOpenTabs]
   )
 
   useEffect(() => {
@@ -248,8 +247,8 @@ export default function TabsManager(): React.ReactElement {
             </div>
           </section>
           <section className="recent-panel">
-            <div className="recent-heading"><div><span className="eyebrow">PICK UP WHERE YOU LEFT OFF</span><h2>최근 문서</h2></div><span className="recent-count">{getRecent().length}개</span></div>
-            {getRecent().length > 0 ? <div className="recent-list">{getRecent().map((p, i) => <button className="recent-row" key={p} title={p} onClick={() => void openNewTab(p)}><span className="recent-file-icon"><IconFileText size={23} /></span><span className="recent-file-info"><strong>{baseName(p)}</strong><small>{p}</small></span><span className="recent-index">0{i + 1}</span><IconChevronRight size={16} /></button>)}</div> : <div className="recent-empty"><span className="empty-document"><IconFileText size={38} /></span><h3>첫 문서를 기다리고 있어요</h3><p>열었던 문서가 이곳에 표시됩니다.<br />파일을 열고 작업을 시작해보세요.</p></div>}
+            <div className="recent-heading"><div><span className="eyebrow">PICK UP WHERE YOU LEFT OFF</span><h2>최근 문서</h2></div><span className="recent-count">{recents.length}개</span></div>
+            {recents.length > 0 ? <div className="recent-list">{recents.map((p, i) => <div key={p}><button className="recent-row" title={p} onClick={() => void openNewTab(p)}><span className="recent-file-icon"><IconFileText size={23} /></span><span className="recent-file-info"><strong>{baseName(p)}</strong><small>{p}</small></span><span className="recent-index">0{i + 1}</span><IconChevronRight size={16} /></button><button type="button" aria-label={`${baseName(p)} 최근 목록에서 제거`} onClick={() => { removeRecent(p); setRecents(getRecent()) }}>목록에서 제거</button></div>)}</div> : <div className="recent-empty"><span className="empty-document"><IconFileText size={38} /></span><h3>첫 문서를 기다리고 있어요</h3><p>열었던 문서가 이곳에 표시됩니다.<br />파일을 열고 작업을 시작해보세요.</p></div>}
             <div className="recent-footer"><IconFileText size={14} /> 여러 문서를 탭으로 열고 자유롭게 전환하세요</div>
           </section>
         </main>
