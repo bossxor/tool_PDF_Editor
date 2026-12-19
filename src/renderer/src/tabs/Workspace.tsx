@@ -38,6 +38,15 @@ export default function Workspace({ onOpenNewTab }: { onOpenNewTab: () => void }
   const pagesPanel = useRef<HTMLDivElement>(null)
   const stylesPanel = useRef<HTMLDivElement>(null)
   const [searchOpen, setSearchOpen] = useState(false)
+  const searchTrigger = useRef<HTMLButtonElement>(null)
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false)
+    searchTrigger.current?.focus({ preventScroll: true })
+  }, [])
+  const toggleSearch = useCallback(() => {
+    if (searchOpen) closeSearch()
+    else setSearchOpen(true)
+  }, [searchOpen, closeSearch])
   const [saveAsOpen, setSaveAsOpen] = useState(false)
   const [printOpen, setPrintOpen] = useState(false)
 
@@ -123,7 +132,7 @@ export default function Workspace({ onOpenNewTab }: { onOpenNewTab: () => void }
       }
       if (mod && e.key.toLowerCase() === 'f' && info) {
         e.preventDefault()
-        setSearchOpen((v) => !v)
+        toggleSearch()
       }
       if (mod && e.key.toLowerCase() === 'p' && info) {
         e.preventDefault()
@@ -170,7 +179,7 @@ export default function Workspace({ onOpenNewTab }: { onOpenNewTab: () => void }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [handleSave, info, undo, redo, onOpenNewTab, useToolStore])
+  }, [handleSave, info, undo, redo, onOpenNewTab, useToolStore, toggleSearch])
 
   return (
     <div className="app" onKeyDown={(e) => {
@@ -190,7 +199,8 @@ export default function Workspace({ onOpenNewTab }: { onOpenNewTab: () => void }
         </div>
         <span className={`document-state ${dirty ? 'unsaved' : ''}`}>{dirty ? '저장하지 않은 변경' : '변경 사항 없음'}</span>
         {info?.encrypted && <span className="document-lock" title="암호 보호 문서"><IconLock size={16} /></span>}
-        <button className="header-search" disabled={!info} onClick={() => setSearchOpen((v) => !v)} title="문서 검색 (Ctrl+F)"><IconSearch size={16} /> 검색 <kbd>Ctrl F</kbd></button>
+        <button ref={searchTrigger} className="header-search" disabled={!info} aria-expanded={searchOpen}
+          aria-controls={searchOpen ? 'pdf-document-search' : undefined} onClick={toggleSearch} title="문서 검색 (Ctrl+F)"><IconSearch size={16} /> 검색 <kbd>Ctrl F</kbd></button>
       </header>
       <Toolbar
         onOpen={onOpenNewTab}
@@ -219,7 +229,7 @@ export default function Workspace({ onOpenNewTab }: { onOpenNewTab: () => void }
           />
         </div>
         <div className="viewer-column">
-          {searchOpen && <SearchBar onClose={() => setSearchOpen(false)} />}
+          {searchOpen && <SearchBar onClose={closeSearch} />}
           <Viewer />
           <SelectionToolbar />
         </div>
