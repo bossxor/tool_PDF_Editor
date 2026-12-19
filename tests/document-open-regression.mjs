@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { openDocumentInBundle } from '../src/renderer/src/tabs/openDocument.ts'
 import { addRecent, removeRecent, getRecent, saveOpenTabs, getOpenTabs } from '../src/renderer/src/tabs/recent.ts'
 
-import { sessionPaths, moveSessionTab } from '../src/renderer/src/tabs/sessionOrder.ts'
+import { sessionPaths, moveSessionTab, trackSessionPath } from '../src/renderer/src/tabs/sessionOrder.ts'
 
 const memory = new Map()
 Object.defineProperty(globalThis, 'localStorage', { value: {
@@ -69,3 +69,37 @@ openedPaths.delete('second')
 saveOpenTabs(sessionPaths(tabs, openedPaths))
 assert.deepEqual(getOpenTabs(), ['/가.pdf'])
 assert.deepEqual(restart, ['/나.pdf', '/가.pdf'])
+
+let fileState = { filePath: '/원본.pdf', loading: false }
+const subscribers = new Set()
+const fileStore = {
+  getState: () => fileState,
+  subscribe(listener) { subscribers.add(listener); return () => subscribers.delete(listener) },
+  setState(patch) {
+    const previous = fileState
+    fileState = { ...fileState, ...patch }
+    for (const listener of subscribers) listener(fileState, previous)
+  }
+}
+const changes = []
+let newLaunch = [{id:'saving'}]
+const persisted = new Map()
+const untrack = trackSessionPath(fileStore, (path, previousPath) => {
+  changes.push([path, previousPath])
+  if (path) persisted.set('saving', path)
+  else persisted.delete('saving')
+  saveOpenTabs(sessionPaths(newLaunch, persisted))
+})
+fileStore.setState({ loading: true })
+assert.deepEqual(changes, [['/원본.pdf', null]])
+fileStore.setState({ filePath: '/복사본.pdf' })
+assert.deepEqual(getOpenTabs(), ['/복사본.pdf'])
+assert.deepEqual(changes.at(-1), ['/복사본.pdf', '/원본.pdf'])
+fileStore.setState({ filePath: null })
+assert.deepEqual(getOpenTabs(), [], 'cancel/reset must clear registered paths')
+untrack()
+newLaunch = []
+persisted.clear()
+saveOpenTabs(sessionPaths(newLaunch, persisted))
+fileStore.setState({ filePath: '/closed-tab-should-not-return.pdf' })
+assert.deepEqual(getOpenTabs(), [])

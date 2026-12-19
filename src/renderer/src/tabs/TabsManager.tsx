@@ -4,7 +4,7 @@ import { createDocStore } from '../store/docStore'
 import { createAnnotStore } from '../store/annotStore'
 import { createToolStore } from '../store/toolStore'
 import { openDocumentInBundle } from './openDocument'
-import { moveSessionTab, sessionPaths } from './sessionOrder'
+import { moveSessionTab, sessionPaths, trackSessionPath } from './sessionOrder'
 import Workspace from './Workspace'
 import TabBar from './TabBar'
 import { addRecent, getOpenTabs, getRecent, removeRecent, saveOpenTabs } from './recent'
@@ -39,6 +39,7 @@ export default function TabsManager(): React.ReactElement {
   const [activeId, setActiveId] = useState<string | null>(null)
   const tabsRef = useRef(tabs)
   const openedPaths = useRef(new Map<string, string>())
+  const pathSubscriptions = useRef(new Map<string, () => void>())
   const restoring = useRef(false)
   const createQueue = useRef<Promise<void>>(Promise.resolve())
   const [recents, setRecents] = useState(getRecent)
@@ -94,7 +95,7 @@ export default function TabsManager(): React.ReactElement {
     if (!restoring.current) saveOpenTabs(sessionPaths(tabsRef.current, openedPaths.current))
   }, [])
 
-  const openNewTab = useCallback(async (path?: string) => {
+  const openNewTab = useCallback(async (path?: string, options: { restoring?: boolean } = {}) => {
     const id = genId()
     let bundle!: TabBundle
     const create = createQueue.current.then(async () => {
@@ -114,10 +115,18 @@ export default function TabsManager(): React.ReactElement {
     createQueue.current = create.catch(() => undefined)
     await create
     if (path && await openDocumentInBundle(bundle, path) && tabsRef.current.some((t) => t.id === id)) {
-      openedPaths.current.set(id, path)
-      addRecent(path)
-      setRecents(getRecent())
-      persistOpenTabs()
+      pathSubscriptions.current.set(id, trackSessionPath(bundle.useDocStore, (currentPath, previousPath) => {
+        if (currentPath) {
+          openedPaths.current.set(id, currentPath)
+          if (!options.restoring || previousPath !== null) {
+            addRecent(currentPath)
+            setRecents(getRecent())
+          }
+        } else {
+          openedPaths.current.delete(id)
+        }
+        persistOpenTabs()
+      }))
     }
   }, [persistOpenTabs])
 
@@ -148,6 +157,8 @@ export default function TabsManager(): React.ReactElement {
         }
       }
       await window.api.closeTab(id)
+      pathSubscriptions.current.get(id)?.()
+      pathSubscriptions.current.delete(id)
       openedPaths.current.delete(id)
       const idx = tabsRef.current.findIndex((x) => x.id === id)
       const next = tabsRef.current.filter((x) => x.id !== id)
@@ -170,7 +181,7 @@ export default function TabsManager(): React.ReactElement {
         const { launchedWithFile, existing } = await window.api.startupInfo(previous)
         if (!launchedWithFile && tabsRef.current.length === 0) {
           // Tab creation is queued in saved order; document loading can overlap.
-          await Promise.allSettled(existing.map((path) => openNewTab(path)))
+          await Promise.allSettled(existing.map((path) => openNewTab(path, { restoring: true })))
         }
       } catch {
         restoring.current = false

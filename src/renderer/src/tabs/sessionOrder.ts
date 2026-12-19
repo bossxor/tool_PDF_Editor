@@ -13,3 +13,23 @@ export function moveSessionTab<T extends { id: string }>(tabs: T[], id: string, 
   ;[next[from], next[to]] = [next[to], next[from]]
   return next
 }
+
+type FilePathState = { filePath: string | null }
+
+export function trackSessionPath(
+  store: {
+    getState: () => FilePathState
+    subscribe: (listener: (state: FilePathState, previous: FilePathState) => void) => () => void
+  },
+  update: (path: string | null, previousPath: string | null) => void
+): () => void {
+  // Only called after a confirmed document open. Save As updates this store
+  // after its target is written; non-path updates must not rewrite recents.
+  const first = store.getState().filePath
+  if (first) update(first, null)
+  return store.subscribe((state, previous) => {
+    if (state.filePath !== previous.filePath) {
+      update(state.filePath, previous.filePath)
+    }
+  })
+}
