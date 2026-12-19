@@ -44,3 +44,6 @@ jobs:
           Get-Item $installer | Select-Object Name, Length
       - name: Verify local NSIS process-check macro (no full install)
         run: npm run test:installer
+      - name: Test install and uninstall on the disposable runner
+        shell: pwsh
+        run: ./tests/windows-install-smoke.ps1
