@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useLayoutEffect, useRef } from 'react'
 import type { TabBundle } from './TabContext'
 import { IconClose, IconPlus, IconFileText, IconLock } from '../ui/icons'
 
@@ -8,7 +8,8 @@ function basename(p: string | null): string {
   return parts[parts.length - 1] || p
 }
 
-function DocumentTab({ bundle, selected, onSelect, onClose }: {
+function DocumentTab({ id, bundle, selected, onSelect, onClose }: {
+  id: string
   bundle: TabBundle
   selected: boolean
   onSelect: () => void
@@ -21,6 +22,7 @@ function DocumentTab({ bundle, selected, onSelect, onClose }: {
   const dirty = bundle.useAnnotStore((s) => s.dirty)
   return (
     <div
+      data-document-tab={id}
       className={`tab-item ${selected ? 'active' : ''}`}
       onAuxClick={(e) => {
         if (e.button === 1) {
@@ -62,11 +64,30 @@ export default function TabBar({
   onClose: (id: string) => void
   onNewTab: () => void
 }): React.ReactElement {
+  const barRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const bar = barRef.current
+    if (!bar) return
+    const revealActive = () => {
+      const item = bar.querySelector<HTMLElement>('.tab-item.active')
+      if (!item) return
+      const current = item.getBoundingClientRect()
+      const bounds = bar.getBoundingClientRect()
+      if (current.left < bounds.left) bar.scrollLeft += current.left - bounds.left
+      else if (current.right > bounds.right) bar.scrollLeft += current.right - bounds.right
+    }
+    revealActive()
+    const observer = new ResizeObserver(revealActive)
+    observer.observe(bar)
+    return () => observer.disconnect()
+  }, [activeId])
+
   return (
-    <div className="tab-bar" role="group" aria-label="열린 PDF 문서">
+    <div ref={barRef} className="tab-bar" role="group" aria-label="열린 PDF 문서">
       {tabs.map((t) => (
         <DocumentTab
           key={t.id}
+          id={t.id}
           bundle={t.bundle}
           selected={t.id === activeId}
           onSelect={() => onSelect(t.id)}

@@ -80,11 +80,24 @@ try {
   assert.deepEqual(tabsReachable, [['BUTTON',0],['BUTTON',0]], 'both document tabs must be native keyboard controls')
   await js("document.querySelector('.tab-select').focus()")
   assert.equal(await js("document.activeElement.textContent.trim()"), '가.pdf')
-  const send = async (key, code, windowsVirtualKeyCode, text) => {
-    const base = { key, code, windowsVirtualKeyCode, nativeVirtualKeyCode: windowsVirtualKeyCode }
+  const send = async (key, code, windowsVirtualKeyCode, text, modifiers=0) => {
+    const base = { key, code, windowsVirtualKeyCode, nativeVirtualKeyCode: windowsVirtualKeyCode, modifiers }
     await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...base, ...(text ? { text, unmodifiedText: text } : {}) })
     await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
   }
+  await js("window.testIsDirty=true; document.querySelector('.tab-close').focus()")
+  await send('Enter', 'Enter', 13, '\r')
+  await wait("document.querySelector('.modal.confirm')?.textContent.includes('가.pdf')")
+  await send('w', 'KeyW', 87, undefined, 2)
+  await delay(120)
+  assert.equal(await js("document.querySelector('.modal.confirm')?.textContent.includes('가.pdf')"), true, 'Ctrl+W must not replace the inactive tab confirmation with another document')
+  assert.equal(await js("document.querySelectorAll('.tab-item').length"), 2)
+  await send('s', 'KeyS', 83, undefined, 2)
+  assert.equal(await js("window.testSaveCalls||0"), 0, 'background save shortcut is suppressed while confirming')
+  await send('Escape', 'Escape', 27)
+  await wait("!document.querySelector('.modal.confirm')")
+  assert.equal(await js("document.activeElement.getAttribute('aria-label')"), '가.pdf 닫기')
+  await js("window.testIsDirty=false; document.querySelector('.tab-select').focus()")
   await send('Enter', 'Enter', 13, '\r')
   await wait("document.querySelector('.status-path')?.textContent === '/가.pdf'")
   assert.equal(await js("document.activeElement.getAttribute('aria-pressed')"), 'true')
@@ -93,6 +106,7 @@ try {
   await send('Enter', 'Enter', 13, '\r')
   await wait("document.querySelectorAll('.tab-item').length === 1 && document.querySelector('.status-path')?.textContent === '/나.pdf'")
   assert.equal(await js("document.querySelector('.tab-select').getAttribute('aria-pressed')"), 'true')
+  assert.equal(await js("document.activeElement === document.querySelector('.tab-select')"), true, 'closing a focused clean tab restores focus to the surviving tab')
   await js("window.testIsDirty=true; document.querySelector('.tab-close').focus()")
   await send('Enter', 'Enter', 13, '\r')
   await wait("!!document.querySelector('.modal.confirm')")
@@ -120,8 +134,9 @@ try {
   await send('Tab', 'Tab', 9)
   await send('Enter', 'Enter', 13, '\r')
   await wait("!!document.querySelector('.open-primary')")
+  assert.equal(await js("document.activeElement === document.querySelector('.open-primary')"), true, 'closing the last focus-owned tab focuses the landing Open control')
   assert.equal(await js("window.testSaveCalls"), 1, 'explicitly focused Save still saves exactly once')
-  console.log('PASS: actual Chromium tab keyboard controls; dirty modal Cancel/Escape safe, tab focus contained, explicit Save works once')
+  console.log('PASS: Chromium tab selection/close focus, cross-document modal guard, Cancel/Escape safe, explicit Save works once')
 } finally {
   ws?.close()
   browser.kill()

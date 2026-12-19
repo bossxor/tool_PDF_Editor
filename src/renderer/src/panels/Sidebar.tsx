@@ -89,7 +89,10 @@ function OutlineList({ items, onGo }: { items: OutlineItem[]; onGo: (p: number) 
   )
 }
 
-export default function Sidebar({ onPagesChanged }: { onPagesChanged: () => Promise<void> }): React.ReactElement {
+export default function Sidebar({ onPagesChanged, onNavigate }: {
+  onPagesChanged: () => Promise<void>
+  onNavigate?: () => void
+}): React.ReactElement {
   const { api, useDocStore } = useTab()
   const info = useDocStore((s) => s.info)
   const outline = useDocStore((s) => s.outline)
@@ -105,6 +108,7 @@ export default function Sidebar({ onPagesChanged }: { onPagesChanged: () => Prom
 
   const goTo = (p: number): void => {
     requestPage(p)
+    onNavigate?.()
   }
 
   const afterEdit = async (): Promise<void> => {

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { TabProvider, type TabBundle } from './TabContext'
 import { createDocStore } from '../store/docStore'
 import { createAnnotStore } from '../store/annotStore'
@@ -44,11 +44,25 @@ export default function TabsManager(): React.ReactElement {
   const createQueue = useRef<Promise<void>>(Promise.resolve())
   const [recents, setRecents] = useState(getRecent)
   const [ask, setAsk] = useState<Ask | null>(null)
+  const askRef = useRef<Ask | null>(null)
+  const closeOperation = useRef(false)
+  const focusAfterClose = useRef(false)
 
-  const confirm = useCallback(
-    (opts: Omit<Ask, 'resolve'>) => new Promise<string>((resolve) => setAsk({ ...opts, resolve })),
-    []
-  )
+  useLayoutEffect(() => {
+    if (!focusAfterClose.current) return
+    focusAfterClose.current = false
+    document.querySelector<HTMLElement>('.tab-item.active .tab-select, .open-primary')
+      ?.focus({ preventScroll: true })
+  }, [tabs, activeId])
+
+  const confirm = useCallback((opts: Omit<Ask, 'resolve'>): Promise<string> => {
+    if (askRef.current) return Promise.resolve(opts.buttons[0].key)
+    return new Promise((resolve) => {
+      const prompt = { ...opts, resolve }
+      askRef.current = prompt
+      setAsk(prompt)
+    })
+  }, [])
 
   // Saves one tab in place; reports failure on that tab's toast.
   const saveTab = async (entry: TabEntry): Promise<boolean> => {
@@ -68,23 +82,31 @@ export default function TabsManager(): React.ReactElement {
 
   useEffect(() => {
     return window.api.onCloseRequested(() => {
+      if (closeOperation.current || askRef.current || document.querySelector('.modal.confirm[aria-modal="true"]')) return
+      closeOperation.current = true
       void (async () => {
-        const dirty: TabEntry[] = []
-        for (const t of tabsRef.current) if (await t.bundle.api.isDirty()) dirty.push(t)
-        if (dirty.length === 0) return void window.api.forceClose()
-        const choice = await confirm({
-          title: '저장하지 않은 변경 사항이 있습니다',
-          message: '종료하기 전에 저장할까요?',
-          items: dirty.map((t) => baseName(t.bundle.useDocStore.getState().filePath)),
-          buttons: [
-            { key: 'cancel', label: '취소' },
-            { key: 'discard', label: '저장 안 함', variant: 'danger' },
-            { key: 'save', label: '모두 저장 후 종료', variant: 'primary' }
-          ]
-        })
-        if (choice === 'cancel') return
-        if (choice === 'save') for (const t of dirty) if (!(await saveTab(t))) return
-        void window.api.forceClose()
+        try {
+          const dirty: TabEntry[] = []
+          for (const t of tabsRef.current) if (await t.bundle.api.isDirty()) dirty.push(t)
+          if (dirty.length === 0) return void window.api.forceClose()
+          const choice = await confirm({
+            title: '저장하지 않은 변경 사항이 있습니다',
+            message: '종료하기 전에 저장할까요?',
+            items: dirty.map((t) => baseName(t.bundle.useDocStore.getState().filePath)),
+            buttons: [
+              { key: 'cancel', label: '취소' },
+              { key: 'discard', label: '저장 안 함', variant: 'danger' },
+              { key: 'save', label: '모두 저장 후 종료', variant: 'primary' }
+            ]
+          })
+          if (choice === 'cancel') return
+          if (choice === 'save') for (const t of dirty) if (!(await saveTab(t))) return
+          void window.api.forceClose()
+        } catch {
+          tabsRef.current[0]?.bundle.useDocStore.getState().setError('문서를 닫지 못했습니다. 다시 시도해 주세요.')
+        } finally {
+          closeOperation.current = false
+        }
       })()
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -140,34 +162,45 @@ export default function TabsManager(): React.ReactElement {
 
   const closeTab = useCallback(
     async (id: string) => {
-      const entry = tabsRef.current.find((t) => t.id === id)
-      if (entry) {
-        if (await entry.bundle.api.isDirty()) {
-          const choice = await confirm({
-            title: '저장하지 않은 변경 사항이 있습니다',
-            message: `"${baseName(entry.bundle.useDocStore.getState().filePath)}" 탭을 닫기 전에 저장할까요?`,
-            buttons: [
-              { key: 'cancel', label: '취소' },
-              { key: 'discard', label: '저장 안 함', variant: 'danger' },
-              { key: 'save', label: '저장 후 닫기', variant: 'primary' }
-            ]
-          })
-          if (choice === 'cancel') return
-          if (choice === 'save' && !(await saveTab(entry))) return
+      if (closeOperation.current || askRef.current || document.querySelector('.modal.confirm[aria-modal="true"]')) return
+      closeOperation.current = true
+      const ownedFocus = document.activeElement?.closest('[data-document-tab]')?.getAttribute('data-document-tab') === id
+      try {
+        const entry = tabsRef.current.find((t) => t.id === id)
+        if (entry) {
+          if (await entry.bundle.api.isDirty()) {
+            const choice = await confirm({
+              title: '저장하지 않은 변경 사항이 있습니다',
+              message: `"${baseName(entry.bundle.useDocStore.getState().filePath)}" 탭을 닫기 전에 저장할까요?`,
+              buttons: [
+                { key: 'cancel', label: '취소' },
+                { key: 'discard', label: '저장 안 함', variant: 'danger' },
+                { key: 'save', label: '저장 후 닫기', variant: 'primary' }
+              ]
+            })
+            if (choice === 'cancel') return
+            if (choice === 'save' && !(await saveTab(entry))) return
+          }
         }
+        await window.api.closeTab(id)
+        pathSubscriptions.current.get(id)?.()
+        pathSubscriptions.current.delete(id)
+        openedPaths.current.delete(id)
+        const idx = tabsRef.current.findIndex((x) => x.id === id)
+        const next = tabsRef.current.filter((x) => x.id !== id)
+        tabsRef.current = next
+        if (ownedFocus) focusAfterClose.current = true
+        setTabs(next)
+        persistOpenTabs()
+        setActiveId((current) => current === id
+          ? (next[idx] ?? next[idx - 1] ?? next[0])?.id ?? null
+          : current)
+      } catch {
+        tabsRef.current.find((t) => t.id === id)?.bundle.useDocStore.getState()
+          .setError('탭을 닫지 못했습니다. 다시 시도해 주세요.')
+      } finally {
+        closeOperation.current = false
       }
-      await window.api.closeTab(id)
-      pathSubscriptions.current.get(id)?.()
-      pathSubscriptions.current.delete(id)
-      openedPaths.current.delete(id)
-      const idx = tabsRef.current.findIndex((x) => x.id === id)
-      const next = tabsRef.current.filter((x) => x.id !== id)
-      tabsRef.current = next
-      setTabs(next)
-      persistOpenTabs()
-      setActiveId((current) => current === id
-        ? (next[idx] ?? next[idx - 1] ?? next[0])?.id ?? null
-        : current)
     },
     [confirm, persistOpenTabs]
   )
@@ -226,6 +259,15 @@ export default function TabsManager(): React.ReactElement {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const mod = e.ctrlKey || e.metaKey
+      const key = e.key.toLowerCase()
+      if (askRef.current || document.querySelector('.modal.confirm[aria-modal="true"]')) {
+        if ((mod && ['o', 'w', 's', 'f', 'p', 'z', 'y', 'tab', 'arrowleft', 'arrowright'].includes(key)) ||
+            key === 'f11' || (!mod && /^[a-z]$/.test(key))) {
+          e.preventDefault()
+          e.stopImmediatePropagation()
+        }
+        return
+      }
       if (mod && e.key.toLowerCase() === 'o' && !activeId) {
         e.preventDefault()
         void openFileDialog()
@@ -251,8 +293,8 @@ export default function TabsManager(): React.ReactElement {
         setActiveId(list[next].id)
       }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [activeId, closeTab, openFileDialog, persistOpenTabs])
 
   const dialog = ask && (
@@ -262,6 +304,8 @@ export default function TabsManager(): React.ReactElement {
       items={ask.items}
       buttons={ask.buttons}
       onChoose={(k) => {
+        if (askRef.current !== ask) return
+        askRef.current = null
         setAsk(null)
         ask.resolve(k)
       }}

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useTab } from './TabContext'
 import { loadInfoInBundle } from './openDocument'
 import Toolbar from '../panels/Toolbar'
@@ -26,6 +26,17 @@ export default function Workspace({ onOpenNewTab }: { onOpenNewTab: () => void }
   const reset = useDocStore((s) => s.reset)
   const currentPage = useDocStore((s) => s.currentPage)
   const editMode = useDocStore((s) => s.editMode)
+  const setEditMode = useDocStore((s) => s.setEditMode)
+  const tool = useToolStore((s) => s.tool)
+  const selectedAnnotId = useToolStore((s) => s.selectedAnnotId)
+  const hasSelectedAnnot = useAnnotStore((s) => selectedAnnotId !== null &&
+    Object.values(s.byPage).some((page) => page.some((item) => item.id === selectedAnnotId)))
+  const hasStylePanel = editMode && (hasSelectedAnnot || (tool !== 'select' && tool !== 'pan'))
+  const [compactPanel, setCompactPanel] = useState<'pages' | 'style' | null>(null)
+  const pageToggle = useRef<HTMLButtonElement>(null)
+  const styleToggle = useRef<HTMLButtonElement>(null)
+  const pagesPanel = useRef<HTMLDivElement>(null)
+  const stylesPanel = useRef<HTMLDivElement>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [saveAsOpen, setSaveAsOpen] = useState(false)
   const [printOpen, setPrintOpen] = useState(false)
@@ -34,6 +45,24 @@ export default function Workspace({ onOpenNewTab }: { onOpenNewTab: () => void }
   const undo = useAnnotStore((s) => s.undo)
   const redo = useAnnotStore((s) => s.redo)
   const dirty = useAnnotStore((s) => s.dirty)
+
+  const closeCompactPanel = useCallback(() => {
+    if (!compactPanel || !window.matchMedia('(max-width: 760px)').matches) return
+    setCompactPanel(null)
+    const trigger = compactPanel === 'pages' ? pageToggle.current : styleToggle.current
+    trigger?.focus({ preventScroll: true })
+  }, [compactPanel])
+
+  useEffect(() => {
+    if (compactPanel === 'style' && !hasStylePanel) {
+      setCompactPanel(null)
+      return
+    }
+    const panel = compactPanel === 'pages' ? pagesPanel.current : compactPanel === 'style' ? stylesPanel.current : null
+    if (panel && window.matchMedia('(max-width: 760px)').matches) {
+      panel.querySelector<HTMLElement>('button:not([disabled]), input:not([disabled])')?.focus({ preventScroll: true })
+    }
+  }, [compactPanel, hasStylePanel])
 
   const loadInfo = useCallback(() => loadInfoInBundle(tab), [tab])
 
@@ -144,7 +173,15 @@ export default function Workspace({ onOpenNewTab }: { onOpenNewTab: () => void }
   }, [handleSave, info, undo, redo, onOpenNewTab, useToolStore])
 
   return (
-    <div className="app">
+    <div className="app" onKeyDown={(e) => {
+      if (e.key === 'Escape' && compactPanel && !e.defaultPrevented &&
+          !(e.target as HTMLElement).closest('.modal-backdrop') &&
+          window.matchMedia('(max-width: 760px)').matches) {
+        e.preventDefault()
+        e.stopPropagation()
+        closeCompactPanel()
+      }
+    }}>
       <header className="document-header">
         <div className="document-mark"><IconFileText size={23} /></div>
         <div className="document-heading">
@@ -161,19 +198,34 @@ export default function Workspace({ onOpenNewTab }: { onOpenNewTab: () => void }
         onSaveAs={() => setSaveAsOpen(true)}
         onPrint={() => setPrintOpen(true)}
       />
+      <div className="compact-workspace-actions" role="group" aria-label="작업 패널">
+        <button type="button" ref={pageToggle} aria-expanded={compactPanel === 'pages'} aria-controls="workspace-pages"
+          disabled={!info} onClick={() => setCompactPanel(compactPanel === 'pages' ? null : 'pages')}>페이지</button>
+        <button type="button" ref={styleToggle} aria-expanded={compactPanel === 'style'} aria-controls="workspace-style"
+          disabled={!hasStylePanel} onClick={() => setCompactPanel(compactPanel === 'style' ? null : 'style')}>스타일</button>
+        <button type="button" aria-pressed={editMode} disabled={!info} onClick={() => {
+          if (editMode) useToolStore.getState().setTool('select')
+          setEditMode(!editMode)
+        }}>{editMode ? '읽기' : '편집'}</button>
+      </div>
       <div className="body">
-        <Sidebar
-          onPagesChanged={async () => {
-            await loadInfo()
-            invalidateAll()
-          }}
-        />
+        <div id="workspace-pages" className="workspace-pages" data-open={compactPanel === 'pages'} ref={pagesPanel}>
+          <Sidebar
+            onNavigate={closeCompactPanel}
+            onPagesChanged={async () => {
+              await loadInfo()
+              invalidateAll()
+            }}
+          />
+        </div>
         <div className="viewer-column">
           {searchOpen && <SearchBar onClose={() => setSearchOpen(false)} />}
           <Viewer />
           <SelectionToolbar />
         </div>
-        <PropertyPanel />
+        <div id="workspace-style" className="workspace-style" data-open={compactPanel === 'style'} ref={stylesPanel}>
+          <PropertyPanel />
+        </div>
       </div>
       {errorMessage && (
         <div className="toast error">
