@@ -97,6 +97,7 @@ npm install
 npm run dev        # 개발 실행
 npm run typecheck  # 타입 검사
 npm run build      # 앱 빌드 (out/)
+npm run test:unit  # 인쇄 범위·탭 열기/최근 목록 등 Node 단위 회귀 (Electron 불필요)
 npm run test:ui    # 빌드 + 숨겨진 Electron 창에서 UI 회귀 검증
 npm run test:engine # 빌드 + 실제 PDF 엔진·작업 스레드 회귀 검증
 npm run test:app    # 실제 main/preload/renderer 통합 검증 (test:engine 실행 후)
@@ -104,6 +105,8 @@ npm run test:installer # 기존 설치본·레지스트리를 바꾸지 않는 �
 npm run dist       # 설치 EXE + 포터블 EXE + SHA-256 (dist/)
 npm run dist:installer # 설치 EXE만 빌드
 ```
+
+단위 테스트(`test:unit`)는 인쇄 페이지 범위 파싱, 인쇄 취소/오류 메시지, 문서 열기 성공 후에만 최근·열린 탭을 저장하는 경로를 검사합니다. UI·엔진·앱 스모크는 Windows/Electron 환경이 필요합니다.
 
 배포 빌드가 완료되면 프로젝트 최상위의 `PDF Editor Setup.exe`와 `PDF Editor.exe`도 최신 결과로 자동 갱신됩니다. `dist/`에는 `PDF.Editor.Setup.0.1.4.exe`, `PDF.Editor.Portable.0.1.4.exe`, `SHA256SUMS.txt`, `win-unpacked/`가 생성됩니다. 서명용 인증서가 준비된 경우 electron-builder의 공식 코드 서명 설정으로 서명할 수 있습니다.
 
