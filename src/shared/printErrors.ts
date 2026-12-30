@@ -1,7 +1,8 @@
 /** Electron print() callback: user dismiss counts as success, not failure. */
 export function isPrintCancelled(errorType?: string): boolean {
   const text = (errorType ?? '').toLowerCase()
-  return text === 'cancelled' || text.includes('cancel')
+  // Match cancelled/canceled as a word — avoid false hits like "uncancellable".
+  return /\bcancell?ed\b/.test(text) || text === 'cancel'
 }
 
 export function printFailureMessage(errorType?: string): string {

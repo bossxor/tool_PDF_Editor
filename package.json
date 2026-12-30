@@ -11,7 +11,7 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test:unit": "node --experimental-strip-types --test tests/print-range.test.mjs tests/print-dialog-helpers.test.mjs && node --experimental-strip-types tests/document-open-regression.mjs",
+    "test:unit": "node --experimental-strip-types --test tests/print-range.test.mjs tests/print-dialog-helpers.test.mjs tests/recent.test.mjs tests/session-order.test.mjs && node --experimental-strip-types tests/document-open-regression.mjs",
     "test:ui": "npm run build && electron scripts/ui-smoke.cjs",
     "test:engine": "npm run build && node scripts/engine-regression.mjs",
     "test:app": "electron scripts/app-smoke.cjs",
