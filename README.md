@@ -90,24 +90,55 @@ Windows용 PDF 뷰어·편집기입니다. 문서 읽기부터 주석 작성, �
 | V R O L P X N | (편집 모드) 선택·사각형·원·선·펜·텍스트 상자·메모 |
 | Delete, 방향키, Ctrl+C / Ctrl+V | (도형 선택 시) 삭제, 이동, 복사 / 붙여넣기 |
 
-## 개발
+## 설치·실행 (개발)
+
+요구 사항: Node.js 20 이상(권장 22+), Windows에서 Electron UI 확인.
 
 ```bash
-npm install
-npm run dev        # 개발 실행
-npm run typecheck  # 타입 검사
-npm run build      # 앱 빌드 (out/)
-npm run test:ui    # 빌드 + 숨겨진 Electron 창에서 UI 회귀 검증
-npm run test:engine # 빌드 + 실제 PDF 엔진·작업 스레드 회귀 검증
-npm run test:app    # 실제 main/preload/renderer 통합 검증 (test:engine 실행 후)
-npm run test:installer # 기존 설치본·레지스트리를 바꾸지 않는 설치/제거 실행 확인 검증 (dist 실행 후)
-npm run dist       # 설치 EXE + 포터블 EXE + SHA-256 (dist/)
-npm run dist:installer # 설치 EXE만 빌드
+npm install          # 의존성 설치
+npm run dev          # 개발 모드 실행 (electron-vite)
+npm run typecheck    # TypeScript 검사
+npm run build        # 앱 빌드 → out/
 ```
 
-배포 빌드가 완료되면 프로젝트 최상위의 `PDF Editor Setup.exe`와 `PDF Editor.exe`도 최신 결과로 자동 갱신됩니다. `dist/`에는 `PDF.Editor.Setup.0.1.4.exe`, `PDF.Editor.Portable.0.1.4.exe`, `SHA256SUMS.txt`, `win-unpacked/`가 생성됩니다. 서명용 인증서가 준비된 경우 electron-builder의 공식 코드 서명 설정으로 서명할 수 있습니다.
+일반 사용자는 위 [다운로드](#다운로드)의 설치/포터블 EXE를 쓰면 됩니다. 소스에서 배포 파일을 만들 때는 `npm run dist`를 사용합니다.
 
-UI 회귀 검증은 테스트 문서 데이터를 사용해 시작 화면, 글꼴 로드, Ctrl+O 열기, 페이지 이동, 창 크기 변경 시 화면 맞춤, 확대율 표시, 검색 버튼을 확인합니다. 화면 캡처는 `.verification/`에 저장됩니다.
+## 테스트
+
+```bash
+npm run test:unit       # Node 단위 테스트 (Electron 불필요)
+npm run test:ui         # 빌드 + 숨김 Electron 창 UI 회귀
+npm run test:engine     # 빌드 + PDF 엔진·작업 스레드 회귀
+npm run test:app        # main/preload/renderer 통합 (test:engine 이후)
+npm run test:installer  # 설치/제거 실행 확인 (dist 이후, 기존 설치본 미변경)
+```
+
+`test:unit` 범위:
+- 인쇄·추출 페이지 범위 파싱 (빈 입력, 잘못된 형식, 경계·pageCount)
+- 인쇄 취소/실패 메시지
+- 최근 문서·열린 탭 저장 (빈 경로, 손상된 저장소, 최대 6개, 중복)
+- 탭 순서·경로 추적
+- 문서 열기 성공 후에만 최근/열린 탭 반영
+
+UI·엔진·앱 스모크는 Windows/Electron 환경이 필요합니다. UI 캡처는 `.verification/`에 저장됩니다.
+
+## 배포 빌드
+
+```bash
+npm run dist            # 설치 EXE + 포터블 EXE + SHA-256 → dist/
+npm run dist:installer  # 설치 EXE만
+```
+
+완료 시 프로젝트 최상위의 `PDF Editor Setup.exe`와 `PDF Editor.exe`도 갱신됩니다. `dist/`에는 `PDF.Editor.Setup.0.1.4.exe`, `PDF.Editor.Portable.0.1.4.exe`, `SHA256SUMS.txt`, `win-unpacked/`가 생깁니다. 서명 인증서가 있으면 electron-builder 공식 설정으로 서명할 수 있습니다.
+
+## 이번 개선 (미배포 / PR)
+
+릴리즈 태그 없음. 소스 브랜치 개선 요약:
+
+- 인쇄: 숨김+부모 창 대신 독립 창을 보여 OS 인쇄 대화상자가 뜨도록 완화. 사용자 취소는 오류가 아님. `uncancellable` 등 유사 문자열을 취소로 오인하지 않음. 실패 시 Electron 오류 유형을 화면에 표시.
+- 페이지 추출: 인쇄와 같은 엄격한 페이지 범위 검증. 사이드바에서 잘못된 입력을 미리 차단.
+- 최근/열린 탭: 빈·공백 경로를 목록에 넣지 않음. 손상된 localStorage는 빈 목록으로 읽음.
+- 테스트: `npm run test:unit`으로 위 로직의 빈 입력·형식 오류·경계값을 검사.
 
 ## 라이선스
 

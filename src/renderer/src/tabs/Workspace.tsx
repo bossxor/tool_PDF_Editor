@@ -258,7 +258,11 @@ export default function Workspace({ onOpenNewTab, onCancelLockedTab }: { onOpenN
           pageCount={info.pageCount}
           onClose={() => setPrintOpen(false)}
           onPrint={(opts) => {
-            void api.print(opts).catch(() => setError('인쇄에 실패했습니다. 프린터 연결과 설정을 확인하세요.')).finally(() => setPrintOpen(false))
+            void api.print(opts)
+              .catch((err) => setError(err instanceof Error && err.message
+                ? err.message
+                : '인쇄에 실패했습니다. 프린터 연결과 설정을 확인하세요.'))
+              .finally(() => setPrintOpen(false))
           }}
         />
       )}

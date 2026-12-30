@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useTab } from '../tabs/TabContext'
 import type { OutlineItem, TabApi } from '../../../shared/types'
+import { parsePrintPageRange } from '../../../shared/printRange'
 import ConfirmDialog from '../dialogs/ConfirmDialog'
 import PasswordDialog from '../dialogs/PasswordDialog'
 import { IconRotateLeft, IconRotateRight, IconCopy, IconTrash, IconPlus, IconSaveAs } from '../ui/icons'
@@ -101,6 +102,7 @@ export default function Sidebar({ onPagesChanged, onNavigate }: {
   const setError = useDocStore((s) => s.setError)
   const [deleteIndex, setDeleteIndex] = useState<number | null>(null)
   const [extractRange, setExtractRange] = useState<string | null>(null)
+  const [extractError, setExtractError] = useState(false)
   const [tab, setTab] = useState<'thumbs' | 'outline'>('thumbs')
   const [version, setVersion] = useState(0)
   const [menu, setMenu] = useState<{ index: number; x: number; y: number } | null>(null)
@@ -142,9 +144,16 @@ export default function Sidebar({ onPagesChanged, onNavigate }: {
 
   const extract = async (): Promise<void> => {
     if (extractRange === null) return
+    if (!parsePrintPageRange(extractRange, info?.pageCount ?? 0)) {
+      setExtractError(true)
+      return
+    }
     const r = await api.extractPages(extractRange)
     if (r.error) setError(r.error)
-    else setExtractRange(null)
+    else {
+      setExtractRange(null)
+      setExtractError(false)
+    }
   }
 
   const remove = async (index: number): Promise<void> => {
@@ -228,6 +237,7 @@ export default function Sidebar({ onPagesChanged, onNavigate }: {
           <button
             onClick={() => {
               setExtractRange(String(menu.index + 1))
+              setExtractError(false)
               setMenu(null)
             }}
           >
@@ -258,21 +268,36 @@ export default function Sidebar({ onPagesChanged, onNavigate }: {
       )}
       {extractRange !== null && (
         <div className="modal-backdrop" onClick={(e) => e.stopPropagation()}>
-          <div className="modal">
-            <h3>페이지 추출</h3>
+          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="extract-title">
+            <h3 id="extract-title">페이지 추출</h3>
             <p>새 PDF로 저장할 페이지 (전체 {info.pageCount}페이지)</p>
             <input
               autoFocus
               value={extractRange}
               placeholder="예: 1-3,5"
-              onChange={(e) => setExtractRange(e.target.value)}
+              aria-label="추출 페이지 범위"
+              aria-invalid={extractError}
+              aria-describedby={extractError ? 'extract-error' : undefined}
+              onChange={(e) => {
+                setExtractRange(e.target.value)
+                setExtractError(false)
+              }}
               onKeyDown={(e) => {
+                e.stopPropagation()
                 if (e.key === 'Enter') void extract()
-                if (e.key === 'Escape') setExtractRange(null)
+                if (e.key === 'Escape') {
+                  setExtractRange(null)
+                  setExtractError(false)
+                }
               }}
             />
+            {extractError && (
+              <p className="error-text" id="extract-error" role="alert">
+                1부터 {info.pageCount}까지 올바른 페이지 범위를 입력하세요.
+              </p>
+            )}
             <div className="modal-actions">
-              <button onClick={() => setExtractRange(null)}>취소</button>
+              <button onClick={() => { setExtractRange(null); setExtractError(false) }}>취소</button>
               <button className="primary" onClick={() => void extract()}>
                 저장
               </button>

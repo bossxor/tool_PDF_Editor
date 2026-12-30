@@ -2,7 +2,8 @@ import fs from 'node:fs'
 import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron'
 import { join } from 'node:path'
 import { createEngineClient, type EngineClient } from './engine-client'
-import { parseRange, printDocument } from './print'
+import { printDocument } from './print'
+import { parsePrintPageRange } from '../shared/printRange'
 
 let mainWindow: BrowserWindow | null = null
 let pendingOpenPaths: string[] = []
@@ -160,8 +161,8 @@ function registerIpc(): void {
   })
   ipcMain.handle('page:extract', async (_e, tabId: string, range: string) => {
     const session = getSession(tabId)
-    const indices = parseRange(range, (await session.getInfo()).pageCount)
-    if (indices.length === 0) return { ok: false, error: '페이지 범위가 올바르지 않습니다.' }
+    const indices = parsePrintPageRange(range, (await session.getInfo()).pageCount)
+    if (!indices?.length) return { ok: false, error: '페이지 범위가 올바르지 않습니다. 예: 1-3,5' }
     const base = ((await session.getFilePath()) ?? 'document.pdf').replace(/\.pdf$/i, '')
     const result = await dialog.showSaveDialog(mainWindow!, {
       filters: [{ name: 'PDF', extensions: ['pdf'] }],

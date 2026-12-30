@@ -1,6 +1,7 @@
 import { BrowserWindow } from 'electron'
 import type { EngineClient } from './engine-client'
 import { parsePrintPageRange } from '../shared/printRange'
+import { isPrintCancelled, printFailureMessage } from '../shared/printErrors'
 
 export interface PrintOptions {
   pages: 'all' | 'current' | string // "1-3,5"
@@ -8,21 +9,7 @@ export interface PrintOptions {
   currentPage: number
 }
 
-export function parseRange(spec: string, pageCount: number): number[] {
-  const out = new Set<number>()
-  for (const part of spec.split(',')) {
-    const trimmed = part.trim()
-    if (!trimmed) continue
-    const m = trimmed.match(/^(\d+)(?:-(\d+))?$/)
-    if (!m) continue
-    const start = Math.max(1, parseInt(m[1], 10))
-    const end = m[2] ? Math.min(pageCount, parseInt(m[2], 10)) : start
-    for (let i = start; i <= end; i++) out.add(i - 1)
-  }
-  return [...out].sort((a, b) => a - b)
-}
-
-export async function printDocument(parent: BrowserWindow, engine: EngineClient, opts: PrintOptions): Promise<void> {
+export async function printDocument(_parent: BrowserWindow, engine: EngineClient, opts: PrintOptions): Promise<void> {
   const info = await engine.getInfo()
   let indices: number[] | null
   if (opts.pages === 'all') indices = info.pages.map((_, i) => i)
@@ -49,16 +36,25 @@ export async function printDocument(parent: BrowserWindow, engine: EngineClient,
     ${imgs.map((im) => `<div class="sheet"><img src="${im.dataUrl}" /></div>`).join('')}
   </body></html>`
 
-  const printWin = new BrowserWindow({ show: false, parent, webPreferences: { sandbox: true } })
+  // Parent + show:false often blocks the OS print dialog on Windows.
+  // Keep an independent window, show it inactive, then hand off to print().
+  const printWin = new BrowserWindow({
+    show: false,
+    width: 800,
+    height: 600,
+    autoHideMenuBar: true,
+    webPreferences: { sandbox: true }
+  })
   try {
     await printWin.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
+    printWin.showInactive()
     await new Promise<void>((resolve, reject) => {
       printWin.webContents.print({ silent: false, printBackground: true }, (ok, errorType) => {
-        if (ok) resolve()
-        else reject(new Error(errorType))
+        if (ok || isPrintCancelled(errorType)) resolve()
+        else reject(new Error(printFailureMessage(errorType)))
       })
     })
   } finally {
-    printWin.destroy()
+    if (!printWin.isDestroyed()) printWin.destroy()
   }
 }
